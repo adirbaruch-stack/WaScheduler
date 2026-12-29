@@ -76,8 +76,7 @@ class MainActivity : ComponentActivity() {
                         val digits = recipient.filterNot { it in "+ -()" }
                         val target = if (digits.isNotEmpty() && digits.all { it.isDigit() }) digits else recipient.trim()
                         val t = Task(message = message.trim(), recipient = target, hour = hour, minute = minute, days = days)
-                        if (t.message.isEmpty() || target.isEmpty() || (target == digits && (!t.isPhone || target.startsWith("0"))))
-                            Toast.makeText(this@MainActivity, "מלא הודעה ונמען. טלפון עם קידומת מדינה", Toast.LENGTH_LONG).show()
+                                                if (t.message.isEmpty() || target.isEmpty() || (target.all { it.isDigit() } && (!t.isPhone || target.startsWith("0"))))                            Toast.makeText(this@MainActivity, "מלא הודעה ונמען. טלפון עם קידומת מדינה", Toast.LENGTH_LONG).show()
                         else scope.launch {
                             Scheduler.schedule(applicationContext, t)
                             message = ""
