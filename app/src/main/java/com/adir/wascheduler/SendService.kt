@@ -9,19 +9,20 @@ import android.os.*
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 
-/*
- * אם עדכון של ווטסאפ שובר את השליחה, מעדכנים כאן:
- * ENTRY_ID - מזהה תיבת ההקלדה
- * SEND_IDS - מזהי כפתור השליחה
- * SEND_WORDS - תיאור הכפתור לפי שפת המכשיר
- * מזהים חדשים מוצאים בעזרת:
- * adb shell uiautomator dump
- */
 private const val WA = "com.whatsapp"
 private const val ENTRY_ID = "$WA:id/entry"
 private val SEND_IDS = listOf("$WA:id/send")
 private val SEND_WORDS = listOf("שלח", "שליחה", "Send")
-private const val TIMEOUT_MS = 25_000L
+private const val TIMEOUT_MS = 60_000L
+private val HIDDEN = Regex("[\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]")
+
+private fun clean(s: CharSequence?) =
+    s?.toString()?.replace(HIDDEN, "")?.replace('\u00A0', ' ')?.trim()
+
+private fun nodes(n: AccessibilityNodeInfo): Sequence<AccessibilityNodeInfo> = sequence {
+    yield(n)
+    for (i in 0 until n.childCount) n.getChild(i)?.let { yieldAll(nodes(it)) }
+}
 
 fun whatsappIntent(t: Task): Intent =
     (if (t.isPhone) Intent(Intent.ACTION_VIEW, Uri.parse(
@@ -87,13 +88,13 @@ class SendService : AccessibilityService() {
         val root = rootInActiveWindow ?: return
         if (root.packageName != WA) return
         val entry = root.findAccessibilityNodeInfosByViewId(ENTRY_ID).firstOrNull()
-        val textReady = entry?.text?.toString()?.trim() == t.message.trim()
+        val textReady = clean(entry?.text) == clean(t.message)
 
         when (stage) {
             Stage.PICK_GROUP -> {
-                val row = root.findAccessibilityNodeInfosByText(t.recipient)
-                    .firstOrNull { it.text?.toString() == t.recipient }
-                if (click(row)) stage = Stage.CONFIRM_PICK
+                val row = nodes(root).firstOrNull { clean(it.text) == clean(t.recipient) }
+                if (row == null) scroll(root)
+                else if (click(row)) stage = Stage.CONFIRM_PICK
             }
             Stage.CONFIRM_PICK -> {
                 if (textReady) stage = Stage.SEND
@@ -104,6 +105,15 @@ class SendService : AccessibilityService() {
             }
             Stage.IDLE -> {}
         }
+    }
+
+    private fun scroll(root: AccessibilityNodeInfo) {
+        val list = nodes(root).firstOrNull {
+            val type = it.className?.toString().orEmpty()
+            it.isScrollable && (type.contains("RecyclerView") || type.contains("ListView"))
+        }
+        if (list?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD) == true)
+            lastClick = SystemClock.elapsedRealtime()
     }
 
     private fun sendButton(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
